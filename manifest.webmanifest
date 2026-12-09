@@ -1,0 +1,26 @@
+{
+  "id": "./",
+  "name": "PhoneBridge",
+  "short_name": "PhoneBridge",
+  "description": "모바일에서 PC로 텍스트와 소스코드 전송",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f9",
+  "theme_color": "#245ddb",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
