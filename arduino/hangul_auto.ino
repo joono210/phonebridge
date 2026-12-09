@@ -15,6 +15,7 @@
 // 함수 미리 선언
 void setHangulMode(bool on);
 void typeKeys(const char* s);
+void typeAscii(uint8_t c);
 bool isAsciiLetter(uint32_t cp);
 void handleCodepoint(uint32_t cp);
 void feedByte(uint8_t b);
@@ -23,6 +24,7 @@ const unsigned long BAUD = 9600;          // HM-10 기본 속도
 const uint8_t  KEY_DELAY_MS    = 3;       // 키 사이 간격 (글자가 빠지면 늘리기)
 const uint8_t  TOGGLE_DELAY_MS = 40;      // 한/영 전환 후 입력기가 준비될 시간
 const unsigned long IDLE_MS    = 300;     // 이 시간 동안 입력이 없으면 메시지 끝으로 판단
+const uint8_t  SHIFT_DELAY_MS  = 4;       // Shift를 누른 뒤/떼기 전 기다리는 시간
 
 // 한/영 전환 키. 대부분의 윈도우 PC는 KEY_LANG1(=한/영 키)로 동작합니다.
 // 만약 전환이 안 되면 KEY_RIGHT_ALT 로 바꿔서 다시 업로드해 보세요.
@@ -58,11 +60,35 @@ void setHangulMode(bool on) {
   hangulMode = on;
 }
 
-void typeKeys(const char* s) {
-  while (*s) {
-    Keyboard.write((uint8_t)*s++);
-    delay(KEY_DELAY_MS);
+// Shift가 필요한 문자(US 자판 기준)와, Shift 없이 누르는 원래 키
+const char SHIFTED[] = "~!@#$%^&*()_+{}|:\"<>?";
+const char BASE[]    = "`1234567890-=[]\\;',./";
+
+// ASCII 문자 하나 입력.
+// 대문자·기호처럼 Shift가 필요한 문자는 [Shift 누름] → [키 입력] → [Shift 뗌]을
+// 따로따로 보낸다. 한 번에 같이 보내면 PC에 따라 Shift가 무시되어 소문자로 찍힌다.
+void typeAscii(uint8_t c) {
+  char base = 0;
+  if (c >= 'A' && c <= 'Z') {
+    base = c + ('a' - 'A');
+  } else if (c != 0) {
+    const char* p = strchr(SHIFTED, c);
+    if (p) base = BASE[p - SHIFTED];
   }
+  if (base) {
+    Keyboard.press(KEY_LEFT_SHIFT);
+    delay(SHIFT_DELAY_MS);
+    Keyboard.write((uint8_t)base);
+    delay(SHIFT_DELAY_MS);
+    Keyboard.release(KEY_LEFT_SHIFT);
+  } else {
+    Keyboard.write(c);
+  }
+  delay(KEY_DELAY_MS);
+}
+
+void typeKeys(const char* s) {
+  while (*s) typeAscii((uint8_t)*s++);
 }
 
 bool isAsciiLetter(uint32_t cp) {
@@ -77,8 +103,7 @@ void handleCodepoint(uint32_t cp) {
   if (cp < 0x80) {
     // 영문 알파벳만 영문 모드가 필요. 숫자·공백·기호는 어느 모드든 같으므로 전환 안 함
     if (isAsciiLetter(cp)) setHangulMode(false);
-    Keyboard.write((uint8_t)cp);
-    delay(KEY_DELAY_MS);
+    typeAscii((uint8_t)cp);
   } else if (cp >= 0xAC00 && cp <= 0xD7A3) {   // 완성형 한글 (가~힣)
     setHangulMode(true);
     uint16_t s = cp - 0xAC00;

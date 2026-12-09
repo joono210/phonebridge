@@ -21,7 +21,7 @@
     --radius: 14px;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
+  html, body { margin: 0; }
   body {
     background: var(--bg);
     color: var(--ink);
@@ -37,8 +37,9 @@
     padding: 14px;
     display: grid;
     gap: 14px;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+  .app > *, .side > * { min-width: 0; }
   /* 아이패드·가로 화면: 2단 */
   @media (min-width: 820px) {
     .app { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
@@ -90,13 +91,18 @@
   .progress.show { display: block; }
   .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .15s; }
 
-  .side { display: grid; gap: 14px; }
+  .side { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
   .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
-  .list li { display: flex; gap: 6px; align-items: stretch; }
+  .list li { display: flex; gap: 6px; align-items: stretch; min-width: 0; }
   .list .item {
     flex: 1; min-width: 0; text-align: left; border: 1px solid var(--line); background: #fcfcfb;
-    border-radius: 9px; padding: 8px 10px; font-size: 14px; color: var(--ink);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    border-radius: 9px; padding: 8px 10px; font-size: 14px; line-height: 1.4; color: var(--ink);
+  }
+  /* 긴 글은 최대 2줄까지만 보이고 나머지는 … 처리 */
+  .list .item .clip {
+    white-space: normal; overflow-wrap: anywhere; word-break: break-all;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+    overflow: hidden; max-height: 2.8em;
   }
   .list .x { border: none; background: none; color: var(--muted); padding: 0 6px; font-size: 16px; }
   .empty { color: var(--muted); font-size: 13px; }
@@ -198,6 +204,13 @@ const CHUNK_OVERHEAD_MS = 25;        // 조각마다 여유 시간
 const JUNG2 = new Set([9, 10, 11, 14, 15, 16, 19]);            // ㅘ ㅙ ㅚ ㅝ ㅞ ㅟ ㅢ
 const JONG2 = new Set([3, 5, 6, 9, 10, 11, 12, 13, 14, 15, 18]); // ㄳ ㄵ ㄶ ㄺ~ㅀ ㅄ
 const CONS2 = new Set([2, 4, 5, 9, 10, 11, 12, 13, 14, 15, 19]); // 낱자음 ㄳ ㄵ ㄶ ㄺ~ㅀ ㅄ
+// Shift가 필요한 키 (장치가 Shift를 따로 눌렀다 떼므로 시간이 더 걸림)
+const SHIFT_EXTRA = 2;
+const CHO_SHIFT = new Set([1, 4, 8, 10, 13]);   // ㄲ ㄸ ㅃ ㅆ ㅉ
+const JUNG_SHIFT = new Set([3, 7]);             // ㅒ ㅖ
+const JONG_SHIFT = new Set([2, 20]);            // ㄲ ㅆ
+const CONS_SHIFT = new Set([1, 7, 18, 21, 24]); // 낱자음 ㄲ ㄸ ㅃ ㅆ ㅉ
+const SHIFTED_ASCII = '~!@#$%^&*()_+{}|:"<>?';
 
 // 장치가 입력할 수 있는 문자인지
 function isSupported(ch) {
@@ -225,6 +238,7 @@ function keyCost(ch, state) {
   const isLetter = (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122);
   if (cp < 0x80) {
     let k = 1;
+    if ((cp >= 65 && cp <= 90) || SHIFTED_ASCII.includes(ch)) k += SHIFT_EXTRA;
     if (isLetter && state.hangul) { k += TOGGLE_COST_KEYS; state.hangul = false; }
     return k;
   }
@@ -232,12 +246,17 @@ function keyCost(ch, state) {
   if (!state.hangul) { k += TOGGLE_COST_KEYS; state.hangul = true; }
   if (cp >= 0xAC00 && cp <= 0xD7A3) {
     const s = cp - 0xAC00;
-    const jung = Math.floor((s % 588) / 28), jong = s % 28;
+    const cho = Math.floor(s / 588), jung = Math.floor((s % 588) / 28), jong = s % 28;
     k += 1 + (JUNG2.has(jung) ? 2 : 1) + (jong === 0 ? 0 : JONG2.has(jong) ? 2 : 1);
+    if (CHO_SHIFT.has(cho)) k += SHIFT_EXTRA;
+    if (JUNG_SHIFT.has(jung)) k += SHIFT_EXTRA;
+    if (JONG_SHIFT.has(jong)) k += SHIFT_EXTRA;
   } else if (cp >= 0x3131 && cp <= 0x314E) {
     k += CONS2.has(cp - 0x3131) ? 2 : 1;
+    if (CONS_SHIFT.has(cp - 0x3131)) k += SHIFT_EXTRA;
   } else {
     k += JUNG2.has(cp - 0x314F) ? 2 : 1;
+    if (JUNG_SHIFT.has(cp - 0x314F)) k += SHIFT_EXTRA;
   }
   return k;
 }
@@ -460,7 +479,9 @@ function renderList(ul, items, { onTap, onDelete, emptyText }) {
   if (!items.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = emptyText; ul.appendChild(li); return; }
   items.forEach((t, i) => {
     const li = document.createElement('li');
-    const b = document.createElement('button'); b.className = 'item'; b.textContent = t.replace(/\n/g, ' ↵ ');
+    const b = document.createElement('button'); b.className = 'item';
+    const clip = document.createElement('span'); clip.className = 'clip'; clip.textContent = t.replace(/\n/g, ' ↵ ');
+    b.appendChild(clip);
     b.addEventListener('click', () => onTap(t));
     const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.setAttribute('aria-label', '삭제');
     x.addEventListener('click', () => onDelete(i));
