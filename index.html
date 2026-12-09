@@ -87,6 +87,14 @@
   .opts label { display: flex; align-items: center; gap: 6px; }
   .opts select { font: inherit; font-size: 14px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
 
+  textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "D2Coding", monospace; font-size: 15px; line-height: 1.45; tab-size: 4; white-space: pre; overflow-x: auto; }
+  .codebox { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; display: none; }
+  .codebox.show { display: block; }
+  .codebox .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .codebox .row + .row { margin-top: 8px; }
+  .codebox select { font: inherit; font-size: 14px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+  .codebox .hint { color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 8px; }
+  .codebox .hint b { color: var(--ink); font-weight: 600; }
   .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 10px; display: none; }
   .progress.show { display: block; }
   .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .15s; }
@@ -161,6 +169,25 @@
             <option value="20">안정적으로</option>
           </select>
         </label>
+        <label><input type="checkbox" id="optCode"> 코드 모드</label>
+      </div>
+      <div class="codebox" id="codeBox">
+        <div class="row">
+          <label>입력할 곳
+            <select id="optTarget">
+              <option value="notepad">메모장 → 복사해서 붙여넣기 (추천)</option>
+              <option value="ide">IDE에 바로 입력</option>
+            </select>
+          </label>
+          <label>Tab
+            <select id="optTab">
+              <option value="0">그대로</option>
+              <option value="4">공백 4칸</option>
+              <option value="2">공백 2칸</option>
+            </select>
+          </label>
+        </div>
+        <div class="hint" id="codeHint"></div>
       </div>
     </div>
   </main>
@@ -272,6 +299,18 @@ function keyCost(ch, state) {
   return k;
 }
 
+// 코드 모드 변환
+//  - 줄 끝 공백 제거
+//  - target 'ide': 줄 앞 들여쓰기 제거 (IDE가 Enter마다 자동 들여쓰기를 하므로 두 번 들어가는 것 방지)
+//  - tabSpaces > 0: Tab을 공백으로
+function applyCodeMode(text, { target = 'notepad', tabSpaces = 0 } = {}) {
+  let lines = text.replace(/\r\n?/g, '\n').split('\n').map((l) => l.replace(/[ \t]+$/, ''));
+  if (target === 'ide') lines = lines.map((l) => l.replace(/^[ \t]+/, ''));
+  let out = lines.join('\n');
+  if (tabSpaces > 0) out = out.replace(/\t/g, ' '.repeat(tabSpaces));
+  return out;
+}
+
 // 글자 경계를 지키며 20바이트 이하 조각으로 나누고, 조각마다 입력 예상 키 수 계산
 function buildChunks(text) {
   const enc = new TextEncoder();
@@ -309,6 +348,7 @@ const el = {
   text: $('text'), count: $('count'), unsupported: $('unsupported'),
   sendBtn: $('sendBtn'), stopBtn: $('stopBtn'), clearBtn: $('clearBtn'),
   optClear: $('optClear'), optEnter: $('optEnter'), optSpeed: $('optSpeed'),
+  optCode: $('optCode'), codeBox: $('codeBox'), optTarget: $('optTarget'), optTab: $('optTab'), codeHint: $('codeHint'),
   progress: $('progress'), bar: $('bar'),
   phrases: $('phrases'), phraseInput: $('phraseInput'), phraseAdd: $('phraseAdd'),
   history: $('history'), toast: $('toast'),
@@ -324,9 +364,36 @@ const store = {
 let phrases = store.get('pb.phrases', ['안녕하세요', '확인했습니다. 감사합니다.']);
 let history = store.get('pb.history', []);
 const opts = store.get('pb.opts', null);
-if (opts) { el.optClear.checked = !!opts.clear; el.optEnter.checked = !!opts.enter; el.optSpeed.value = String(opts.speed || 12); }
-function saveOpts() { store.set('pb.opts', { clear: el.optClear.checked, enter: el.optEnter.checked, speed: Number(el.optSpeed.value) }); }
-[el.optClear, el.optEnter, el.optSpeed].forEach(x => x.addEventListener('change', saveOpts));
+if (opts) {
+  el.optClear.checked = !!opts.clear; el.optEnter.checked = !!opts.enter; el.optSpeed.value = String(opts.speed || 12);
+  el.optCode.checked = !!opts.code; el.optTarget.value = opts.target || 'notepad'; el.optTab.value = String(opts.tab || 0);
+}
+function saveOpts() {
+  store.set('pb.opts', {
+    clear: el.optClear.checked, enter: el.optEnter.checked, speed: Number(el.optSpeed.value),
+    code: el.optCode.checked, target: el.optTarget.value, tab: Number(el.optTab.value),
+  });
+}
+[el.optClear, el.optEnter, el.optSpeed, el.optTarget, el.optTab].forEach(x => x.addEventListener('change', () => { saveOpts(); updateCodeUI(); updateCount(); }));
+el.optCode.addEventListener('change', () => {
+  // 코드는 한 글자만 빠져도 문제가 되므로 켤 때 '안정적으로' 속도로
+  if (el.optCode.checked && Number(el.optSpeed.value) < 20) el.optSpeed.value = '20';
+  saveOpts(); updateCodeUI(); updateCount();
+});
+
+const CODE_HINTS = {
+  notepad: '<b>메모장</b>에 커서를 두고 보낸 뒤, Ctrl+A → Ctrl+C로 복사해서 Eclipse·DBeaver에 Ctrl+V로 붙여넣으세요. 들여쓰기가 그대로 유지되고 에디터의 자동 기능에 영향을 받지 않아 가장 확실해요.',
+  ide: '줄 앞 들여쓰기를 빼고 보내요(에디터가 Enter마다 자동으로 들여쓰기를 하므로). 그래도 에디터가 괄호·따옴표를 자동으로 닫거나 자동완성이 끼어들 수 있어요. 미리 꺼두세요:<br>· <b>Eclipse</b>: Window → Preferences → Java → Editor → Typing의 "Automatically close" 항목들, Content Assist의 "Enable auto activation"<br>· <b>DBeaver</b>: Window → Preferences → Editors → SQL Editor → Code Editor의 자동 닫기(따옴표·괄호), Code Completion의 자동 활성화',
+};
+function updateCodeUI() {
+  el.codeBox.classList.toggle('show', el.optCode.checked);
+  el.text.classList.toggle('code', el.optCode.checked);
+  el.codeHint.innerHTML = CODE_HINTS[el.optTarget.value] || '';
+}
+function prepare(raw) {
+  const src = el.optCode.checked ? applyCodeMode(raw, { target: el.optTarget.value, tabSpaces: Number(el.optTab.value) }) : raw;
+  return sanitize(src);
+}
 
 let toastTimer;
 function toast(msg, ms) {
@@ -434,7 +501,7 @@ async function writeChunk(data) {
 
 async function sendText(raw, { fromEditor = false } = {}) {
   if (!characteristic || sending) return;
-  let { text, removed } = sanitize(raw);
+  let { text, removed } = prepare(raw);
   if (el.optEnter.checked && !text.endsWith('\n')) text += '\n';
   if (!text) { toast('보낼 수 있는 글자가 없어요'); return; }
 
@@ -475,7 +542,7 @@ async function sendText(raw, { fromEditor = false } = {}) {
 
 // --- 입력창 ---
 function updateCount() {
-  const { text, removed } = sanitize(el.text.value);
+  const { text, removed } = prepare(el.text.value);
   el.count.textContent = [...text].length + '자';
   el.unsupported.textContent = removed ? `지원 안 되는 문자 ${removed}개는 빼고 보내요` : '';
   refreshButtons();
@@ -533,7 +600,7 @@ el.stopBtn.addEventListener('click', () => { stopRequested = true; });
 el.clearBtn.addEventListener('click', () => { el.text.value = ''; store.set('pb.draft', ''); updateCount(); el.text.focus(); });
 
 if (!navigator.bluetooth) el.noBle.hidden = false;
-renderPhrases(); renderHistory(); updateCount();
+updateCodeUI(); renderPhrases(); renderHistory(); updateCount();
 </script>
 </body>
 </html>
