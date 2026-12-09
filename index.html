@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f6f5f2">
+<title>PhoneBridge</title>
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --card: #ffffff;
+    --ink: #1d1d1b;
+    --muted: #77756f;
+    --line: #e4e2dc;
+    --accent: #2f6fed;
+    --accent-ink: #ffffff;
+    --ok: #1f9d55;
+    --warn: #c47d0e;
+    --bad: #d64545;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    -webkit-text-size-adjust: 100%;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  button { font: inherit; cursor: pointer; }
+
+  .app {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 14px;
+    display: grid;
+    gap: 14px;
+    grid-template-columns: 1fr;
+  }
+  /* 아이패드·가로 화면: 2단 */
+  @media (min-width: 820px) {
+    .app { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+    header { grid-column: 1 / -1; }
+  }
+
+  header {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 10px 12px;
+  }
+  .brand { font-weight: 700; letter-spacing: -0.02em; }
+  .status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; min-width: 0; flex: 1; }
+  .status span.txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #bbb; flex: none; }
+  .dot.on { background: var(--ok); }
+  .dot.busy { background: var(--warn); }
+
+  .btn {
+    border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 10px; padding: 9px 14px; font-size: 15px; white-space: nowrap;
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn.danger { color: var(--bad); }
+  .btn:disabled { opacity: .45; cursor: default; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+  .card h2 { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+
+  textarea {
+    width: 100%; min-height: 34vh; resize: vertical;
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px;
+    font: inherit; font-size: 17px; line-height: 1.5; color: var(--ink); background: #fcfcfb;
+  }
+  @media (min-width: 820px) { textarea { min-height: 52vh; } }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+  .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); margin: 6px 2px 0; flex-wrap: wrap; }
+  .meta .warn { color: var(--warn); }
+
+  .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .actions .send { flex: 1; min-width: 140px; padding: 13px; font-size: 17px; }
+
+  .opts { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 10px; font-size: 14px; color: var(--ink); align-items: center; }
+  .opts label { display: flex; align-items: center; gap: 6px; }
+  .opts select { font: inherit; font-size: 14px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+
+  .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 10px; display: none; }
+  .progress.show { display: block; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+
+  .side { display: grid; gap: 14px; }
+  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+  .list li { display: flex; gap: 6px; align-items: stretch; }
+  .list .item {
+    flex: 1; min-width: 0; text-align: left; border: 1px solid var(--line); background: #fcfcfb;
+    border-radius: 9px; padding: 8px 10px; font-size: 14px; color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .list .x { border: none; background: none; color: var(--muted); padding: 0 6px; font-size: 16px; }
+  .empty { color: var(--muted); font-size: 13px; }
+  .addrow { display: flex; gap: 6px; margin-top: 8px; }
+  .addrow input { flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; }
+
+  .notice { border-radius: var(--radius); padding: 12px 14px; font-size: 14px; line-height: 1.55; }
+  .notice.bad { background: #fdeeee; border: 1px solid #f3c9c9; color: #7a2323; grid-column: 1 / -1; }
+  .notice a { color: inherit; font-weight: 600; }
+
+  details { font-size: 14px; line-height: 1.6; }
+  details summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+  details ul { margin: 8px 0 0; padding-left: 18px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: #1d1d1b; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px;
+    opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 90vw; text-align: center;
+  }
+  .toast.show { opacity: .94; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">PhoneBridge</div>
+    <div class="status"><i class="dot" id="dot"></i><span class="txt" id="statusTxt">연결 안 됨</span></div>
+    <button class="btn" id="connectBtn">연결</button>
+  </header>
+
+  <div class="notice bad" id="noBle" hidden>
+    이 브라우저는 블루투스 연결을 지원하지 않아요. 아이폰·아이패드에서는 Safari 대신
+    <a href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">Bluefy</a> 앱을 설치하고, 이 페이지 주소를 Bluefy에서 열어주세요.
+  </div>
+
+  <main>
+    <div class="card">
+      <textarea id="text" placeholder="여기에 PC로 보낼 글을 입력하세요.&#10;한글과 영어를 섞어도 돼요."></textarea>
+      <div class="meta">
+        <span id="count">0자</span>
+        <span id="unsupported" class="warn"></span>
+      </div>
+      <div class="progress" id="progress"><div id="bar"></div></div>
+      <div class="actions">
+        <button class="btn primary send" id="sendBtn" disabled>보내기</button>
+        <button class="btn danger" id="stopBtn" hidden>중지</button>
+        <button class="btn" id="clearBtn">지우기</button>
+      </div>
+      <div class="opts">
+        <label><input type="checkbox" id="optClear" checked> 보낸 뒤 비우기</label>
+        <label><input type="checkbox" id="optEnter"> 끝에 Enter</label>
+        <label>속도
+          <select id="optSpeed">
+            <option value="8">빠르게</option>
+            <option value="12" selected>보통</option>
+            <option value="20">안정적으로</option>
+          </select>
+        </label>
+      </div>
+    </div>
+  </main>
+
+  <aside class="side">
+    <div class="card">
+      <h2>자주 쓰는 문장 <span style="font-weight:400">· 누르면 바로 전송</span></h2>
+      <ul class="list" id="phrases"></ul>
+      <div class="addrow">
+        <input id="phraseInput" placeholder="새 문장 추가" enterkeyhint="done">
+        <button class="btn" id="phraseAdd">추가</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>최근 보낸 글 <span style="font-weight:400">· 누르면 입력창으로</span></h2>
+      <ul class="list" id="history"></ul>
+    </div>
+    <div class="card">
+      <details>
+        <summary>사용 전 확인</summary>
+        <ul>
+          <li>PC는 <b>영문 입력 모드</b>로 두세요. 한/영 전환은 장치가 알아서 해요.</li>
+          <li>PC의 <b>Caps Lock은 끄세요.</b></li>
+          <li>글이 들어갈 곳(메모장 등)을 클릭해 <b>커서를 먼저</b> 두세요.</li>
+          <li>글자가 빠지면 속도를 <b>안정적으로</b>로 바꾸세요.</li>
+          <li>이모지 등 지원하지 않는 문자는 빼고 보내요.</li>
+        </ul>
+      </details>
+    </div>
+  </aside>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ==LOGIC-START==  (전송 계산 로직: 화면과 무관, 테스트 가능)
+const MAX_CHUNK_BYTES = 20;          // BLE 4.0 한 번에 보낼 수 있는 크기
+const TOGGLE_COST_KEYS = 8;          // 한/영 전환 1번 ≈ 키 8번 분량의 시간
+const CHUNK_OVERHEAD_MS = 25;        // 조각마다 여유 시간
+
+// 두벌식에서 2번 눌러야 하는 중성/종성/낱자음 위치
+const JUNG2 = new Set([9, 10, 11, 14, 15, 16, 19]);            // ㅘ ㅙ ㅚ ㅝ ㅞ ㅟ ㅢ
+const JONG2 = new Set([3, 5, 6, 9, 10, 11, 12, 13, 14, 15, 18]); // ㄳ ㄵ ㄶ ㄺ~ㅀ ㅄ
+const CONS2 = new Set([2, 4, 5, 9, 10, 11, 12, 13, 14, 15, 19]); // 낱자음 ㄳ ㄵ ㄶ ㄺ~ㅀ ㅄ
+
+// 장치가 입력할 수 있는 문자인지
+function isSupported(ch) {
+  const cp = ch.codePointAt(0);
+  if (cp === 0x09 || cp === 0x0A) return true;            // Tab, 줄바꿈
+  if (cp >= 0x20 && cp <= 0x7E) return true;              // 영문·숫자·기호·공백
+  if (cp >= 0xAC00 && cp <= 0xD7A3) return true;          // 한글 완성형
+  if (cp >= 0x3131 && cp <= 0x3163) return true;          // 낱자모
+  return false;
+}
+
+// 보낼 텍스트 정리: 줄바꿈 통일, 지원 안 되는 문자 제거
+function sanitize(text) {
+  const norm = text.replace(/\r\n?/g, '\n').normalize('NFC');
+  let out = '', removed = 0;
+  for (const ch of norm) {
+    if (isSupported(ch)) out += ch; else removed++;
+  }
+  return { text: out, removed };
+}
+
+// 문자 하나를 입력하는 데 필요한 키 수 (한/영 전환 포함). state.hangul 갱신
+function keyCost(ch, state) {
+  const cp = ch.codePointAt(0);
+  const isLetter = (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122);
+  if (cp < 0x80) {
+    let k = 1;
+    if (isLetter && state.hangul) { k += TOGGLE_COST_KEYS; state.hangul = false; }
+    return k;
+  }
+  let k = 0;
+  if (!state.hangul) { k += TOGGLE_COST_KEYS; state.hangul = true; }
+  if (cp >= 0xAC00 && cp <= 0xD7A3) {
+    const s = cp - 0xAC00;
+    const jung = Math.floor((s % 588) / 28), jong = s % 28;
+    k += 1 + (JUNG2.has(jung) ? 2 : 1) + (jong === 0 ? 0 : JONG2.has(jong) ? 2 : 1);
+  } else if (cp >= 0x3131 && cp <= 0x314E) {
+    k += CONS2.has(cp - 0x3131) ? 2 : 1;
+  } else {
+    k += JUNG2.has(cp - 0x314F) ? 2 : 1;
+  }
+  return k;
+}
+
+// 글자 경계를 지키며 20바이트 이하 조각으로 나누고, 조각마다 입력 예상 키 수 계산
+function buildChunks(text) {
+  const enc = new TextEncoder();
+  const state = { hangul: false };   // 장치는 영문 모드에서 시작
+  const chunks = [];
+  let bytes = [], keys = 0, chars = 0;
+  for (const ch of text) {
+    const b = enc.encode(ch);
+    if (bytes.length + b.length > MAX_CHUNK_BYTES && bytes.length) {
+      chunks.push({ data: new Uint8Array(bytes), keys, chars });
+      bytes = []; keys = 0; chars = 0;
+    }
+    bytes.push(...b);
+    keys += keyCost(ch, state);
+    chars++;
+  }
+  if (bytes.length) chunks.push({ data: new Uint8Array(bytes), keys, chars });
+  return chunks;
+}
+
+// 조각 하나를 보낸 뒤 기다릴 시간(ms): 장치가 다 타이핑할 때까지
+function waitMs(chunk, msPerKey) {
+  return chunk.keys * msPerKey + CHUNK_OVERHEAD_MS;
+}
+// ==LOGIC-END==
+
+// ---------------- 화면 / 블루투스 ----------------
+const SERVICE = 0xffe0, CHAR = 0xffe1;
+const $ = (id) => document.getElementById(id);
+const el = {
+  dot: $('dot'), statusTxt: $('statusTxt'), connectBtn: $('connectBtn'), noBle: $('noBle'),
+  text: $('text'), count: $('count'), unsupported: $('unsupported'),
+  sendBtn: $('sendBtn'), stopBtn: $('stopBtn'), clearBtn: $('clearBtn'),
+  optClear: $('optClear'), optEnter: $('optEnter'), optSpeed: $('optSpeed'),
+  progress: $('progress'), bar: $('bar'),
+  phrases: $('phrases'), phraseInput: $('phraseInput'), phraseAdd: $('phraseAdd'),
+  history: $('history'), toast: $('toast'),
+};
+
+let device = null, characteristic = null, sending = false, stopRequested = false;
+
+// --- 저장 (브라우저 저장소, 실패해도 동작) ---
+const store = {
+  get(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
+  set(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch {} },
+};
+let phrases = store.get('pb.phrases', ['안녕하세요', '확인했습니다. 감사합니다.']);
+let history = store.get('pb.history', []);
+const opts = store.get('pb.opts', null);
+if (opts) { el.optClear.checked = !!opts.clear; el.optEnter.checked = !!opts.enter; el.optSpeed.value = String(opts.speed || 12); }
+function saveOpts() { store.set('pb.opts', { clear: el.optClear.checked, enter: el.optEnter.checked, speed: Number(el.optSpeed.value) }); }
+[el.optClear, el.optEnter, el.optSpeed].forEach(x => x.addEventListener('change', saveOpts));
+
+let toastTimer;
+function toast(msg) {
+  el.toast.textContent = msg; el.toast.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2200);
+}
+
+function setStatus(kind, text) {
+  el.dot.className = 'dot' + (kind === 'on' ? ' on' : kind === 'busy' ? ' busy' : '');
+  el.statusTxt.textContent = text;
+}
+function refreshButtons() {
+  const connected = !!characteristic;
+  el.connectBtn.textContent = connected ? '해제' : '연결';
+  el.sendBtn.disabled = !connected || sending || !el.text.value.trim();
+  el.stopBtn.hidden = !sending;
+  el.clearBtn.disabled = sending;
+}
+
+// --- 연결 ---
+async function connect() {
+  if (!navigator.bluetooth) { el.noBle.hidden = false; return; }
+  try {
+    setStatus('busy', '장치 찾는 중…');
+    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE] });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    await openGatt();
+  } catch (e) {
+    characteristic = null;
+    setStatus('', e && e.name === 'NotFoundError' ? '연결 안 됨' : '연결 실패: ' + (e.message || e));
+    refreshButtons();
+  }
+}
+async function openGatt() {
+  setStatus('busy', '연결 중…');
+  const server = await device.gatt.connect();
+  const service = await server.getPrimaryService(SERVICE);
+  characteristic = await service.getCharacteristic(CHAR);
+  setStatus('on', (device.name || 'HM-10') + ' 연결됨');
+  refreshButtons();
+}
+async function onDisconnected() {
+  characteristic = null;
+  refreshButtons();
+  if (!device || device._manualDisconnect) { setStatus('', '연결 안 됨'); return; }
+  setStatus('busy', '끊김 · 다시 연결 중…');
+  for (let i = 0; i < 3; i++) {
+    try { await openGatt(); toast('다시 연결됐어요'); return; } catch { await sleep(1000); }
+  }
+  setStatus('', '연결 끊김 · 연결 버튼을 다시 눌러주세요');
+}
+function disconnect() {
+  if (device) { device._manualDisconnect = true; if (device.gatt.connected) device.gatt.disconnect(); }
+  device = null; characteristic = null;
+  setStatus('', '연결 안 됨'); refreshButtons();
+}
+
+// --- 전송 ---
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+async function writeChunk(data) {
+  const c = characteristic;
+  if (c.properties && c.properties.writeWithoutResponse && c.writeValueWithoutResponse) return c.writeValueWithoutResponse(data);
+  if (c.writeValueWithResponse) return c.writeValueWithResponse(data);
+  return c.writeValue(data);
+}
+
+async function sendText(raw, { fromEditor = false } = {}) {
+  if (!characteristic || sending) return;
+  let { text, removed } = sanitize(raw);
+  if (el.optEnter.checked && !text.endsWith('\n')) text += '\n';
+  if (!text) { toast('보낼 수 있는 글자가 없어요'); return; }
+
+  const chunks = buildChunks(text);
+  const msPerKey = Number(el.optSpeed.value);
+  const total = chunks.reduce((n, c) => n + c.chars, 0);
+  sending = true; stopRequested = false; refreshButtons();
+  el.progress.classList.add('show'); el.bar.style.width = '0%';
+  setStatus('busy', '보내는 중…');
+
+  let done = 0, ok = true;
+  try {
+    for (const chunk of chunks) {
+      if (stopRequested || !characteristic) { ok = false; break; }
+      await writeChunk(chunk.data);
+      done += chunk.chars;
+      el.bar.style.width = Math.round(done / total * 100) + '%';
+      await sleep(waitMs(chunk, msPerKey));
+    }
+  } catch (e) {
+    ok = false; toast('전송 오류: ' + (e.message || e));
+  }
+
+  sending = false;
+  el.progress.classList.remove('show');
+  if (characteristic) setStatus('on', (device.name || 'HM-10') + ' 연결됨');
+  if (ok) {
+    addHistory(raw);
+    if (fromEditor && el.optClear.checked) { el.text.value = ''; updateCount(); }
+    toast(removed ? `보냈어요 (지원 안 되는 문자 ${removed}개 제외)` : '보냈어요');
+  } else if (stopRequested) {
+    toast(`중지했어요 (${done}/${total}자 전송)`);
+  } else if (!characteristic) {
+    toast(`연결이 끊겨 멈췄어요 (${done}/${total}자 전송)`);
+  }
+  refreshButtons();
+}
+
+// --- 입력창 ---
+function updateCount() {
+  const { text, removed } = sanitize(el.text.value);
+  el.count.textContent = [...text].length + '자';
+  el.unsupported.textContent = removed ? `지원 안 되는 문자 ${removed}개는 빼고 보내요` : '';
+  refreshButtons();
+}
+el.text.addEventListener('input', updateCount);
+el.text.value = store.get('pb.draft', '');
+el.text.addEventListener('input', () => store.set('pb.draft', el.text.value));
+
+// --- 자주 쓰는 문장 / 기록 ---
+function renderList(ul, items, { onTap, onDelete, emptyText }) {
+  ul.innerHTML = '';
+  if (!items.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = emptyText; ul.appendChild(li); return; }
+  items.forEach((t, i) => {
+    const li = document.createElement('li');
+    const b = document.createElement('button'); b.className = 'item'; b.textContent = t.replace(/\n/g, ' ↵ ');
+    b.addEventListener('click', () => onTap(t));
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.setAttribute('aria-label', '삭제');
+    x.addEventListener('click', () => onDelete(i));
+    li.append(b, x); ul.appendChild(li);
+  });
+}
+function renderPhrases() {
+  renderList(el.phrases, phrases, {
+    emptyText: '아직 없어요',
+    onTap: (t) => characteristic ? sendText(t) : toast('먼저 장치를 연결하세요'),
+    onDelete: (i) => { phrases.splice(i, 1); store.set('pb.phrases', phrases); renderPhrases(); },
+  });
+}
+function renderHistory() {
+  renderList(el.history, history, {
+    emptyText: '보낸 글이 여기에 남아요',
+    onTap: (t) => { el.text.value = t; store.set('pb.draft', t); updateCount(); el.text.focus(); },
+    onDelete: (i) => { history.splice(i, 1); store.set('pb.history', history); renderHistory(); },
+  });
+}
+function addHistory(t) {
+  history = [t, ...history.filter(h => h !== t)].slice(0, 20);
+  store.set('pb.history', history); renderHistory();
+}
+function addPhrase() {
+  const t = el.phraseInput.value.trim();
+  if (!t) return;
+  phrases.push(t); store.set('pb.phrases', phrases);
+  el.phraseInput.value = ''; renderPhrases();
+}
+el.phraseAdd.addEventListener('click', addPhrase);
+el.phraseInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPhrase(); } });
+
+// --- 버튼 ---
+el.connectBtn.addEventListener('click', () => characteristic ? disconnect() : connect());
+el.sendBtn.addEventListener('click', () => sendText(el.text.value, { fromEditor: true }));
+el.stopBtn.addEventListener('click', () => { stopRequested = true; });
+el.clearBtn.addEventListener('click', () => { el.text.value = ''; store.set('pb.draft', ''); updateCount(); el.text.focus(); });
+
+if (!navigator.bluetooth) el.noBle.hidden = false;
+renderPhrases(); renderHistory(); updateCount();
+</script>
+</body>
+</html>
