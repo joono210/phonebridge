@@ -140,7 +140,7 @@
 
   <main>
     <div class="card">
-      <textarea id="text" placeholder="여기에 PC로 보낼 글을 입력하세요.&#10;한글과 영어를 섞어도 돼요."></textarea>
+      <textarea id="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="여기에 PC로 보낼 글을 입력하세요.&#10;한글과 영어를 섞어도 돼요."></textarea>
       <div class="meta">
         <span id="count">0자</span>
         <span id="unsupported" class="warn"></span>
@@ -222,9 +222,20 @@ function isSupported(ch) {
   return false;
 }
 
-// 보낼 텍스트 정리: 줄바꿈 통일, 지원 안 되는 문자 제거
+// 아이폰 '스마트 구두점'·복사 붙여넣기로 섞여 들어오는 문자를 일반 문자로 바꿈 (코드 작성 시 중요)
+const REPLACE_MAP = {
+  '\u201C': '"', '\u201D': '"', '\u201E': '"', '\u201F': '"', '\u2033': '"',   // “ ” „ ‟ ″
+  '\u2018': "'", '\u2019': "'", '\u201A': "'", '\u201B': "'", '\u2032': "'",   // ‘ ’ ‚ ‛ ′
+  '\u2014': '--', '\u2013': '-', '\u2212': '-',                                 // — – −
+  '\u2026': '...',                                                            // …
+  '\u00A0': ' ', '\u2002': ' ', '\u2003': ' ', '\u2009': ' ', '\u202F': ' ', '\u3000': ' ', // 특수 공백
+  '\u200B': '', '\uFEFF': '',                                                  // 보이지 않는 문자
+};
+const REPLACE_RE = new RegExp('[' + Object.keys(REPLACE_MAP).join('') + ']', 'g');
+
+// 보낼 텍스트 정리: 줄바꿈 통일, 특수 문장부호 변환, 지원 안 되는 문자 제거
 function sanitize(text) {
-  const norm = text.replace(/\r\n?/g, '\n').normalize('NFC');
+  const norm = text.replace(/\r\n?/g, '\n').normalize('NFC').replace(REPLACE_RE, (c) => REPLACE_MAP[c]);
   let out = '', removed = 0;
   for (const ch of norm) {
     if (isSupported(ch)) out += ch; else removed++;
