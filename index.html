@@ -269,7 +269,10 @@ function waitMs(chunk, msPerKey) {
 // ==LOGIC-END==
 
 // ---------------- 화면 / 블루투스 ----------------
-const SERVICE = 0xffe0, CHAR = 0xffe1;
+// HM-10 및 호환 모듈(BT05, AT-09, MLT-BT05 등)이 쓰는 서비스/특성 후보 (전체 UUID 표기)
+const uuid16 = (h) => `0000${h}-0000-1000-8000-00805f9b34fb`;
+const SERVICES = [uuid16('ffe0'), uuid16('ffe5'), '6e400001-b5a3-f393-e0a9-e50e24dcca9e'];
+const PREFERRED_CHARS = [uuid16('ffe1'), uuid16('ffe9'), '6e400002-b5a3-f393-e0a9-e50e24dcca9e'];
 const $ = (id) => document.getElementById(id);
 const el = {
   dot: $('dot'), statusTxt: $('statusTxt'), connectBtn: $('connectBtn'), noBle: $('noBle'),
@@ -296,9 +299,9 @@ function saveOpts() { store.set('pb.opts', { clear: el.optClear.checked, enter: 
 [el.optClear, el.optEnter, el.optSpeed].forEach(x => x.addEventListener('change', saveOpts));
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms) {
   el.toast.textContent = msg; el.toast.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2200);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.toast.classList.remove('show'), ms || 2200);
 }
 
 function setStatus(kind, text) {
@@ -314,24 +317,63 @@ function refreshButtons() {
 }
 
 // --- 연결 ---
+let step = '';
 async function connect() {
   if (!navigator.bluetooth) { el.noBle.hidden = false; return; }
   try {
+    step = '장치 선택';
     setStatus('busy', '장치 찾는 중…');
-    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE] });
+    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES });
     device.addEventListener('gattserverdisconnected', onDisconnected);
     await openGatt();
   } catch (e) {
     characteristic = null;
-    setStatus('', e && e.name === 'NotFoundError' ? '연결 안 됨' : '연결 실패: ' + (e.message || e));
+    const cancelled = e && e.name === 'NotFoundError' && step === '장치 선택';
+    const msg = `연결 실패 [${step}] ${e && e.name ? e.name + ': ' : ''}${(e && e.message) || e}`;
+    setStatus('', cancelled ? '연결 안 됨' : msg);
+    if (!cancelled) toast(msg, 8000);
+    try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch {}
     refreshButtons();
   }
 }
+
+// 쓰기 가능한 특성을 찾는다: 알려진 UUID 우선, 없으면 쓰기 속성이 있는 아무 특성
+async function findWritable(server) {
+  step = '서비스 찾기';
+  let services = [];
+  for (const s of SERVICES) {
+    try { services.push(await server.getPrimaryService(s)); } catch {}
+  }
+  if (!services.length) {
+    try { services = await server.getPrimaryServices(); } catch {}
+  }
+  if (!services.length) throw new Error('HM-10 통신 서비스(FFE0)를 찾지 못했어요');
+
+  step = '특성 찾기';
+  const canWrite = (c) => c.properties && (c.properties.writeWithoutResponse || c.properties.write);
+  for (const svc of services) {
+    for (const cu of PREFERRED_CHARS) {
+      try { const c = await svc.getCharacteristic(cu); if (!c.properties || canWrite(c)) return c; } catch {}
+    }
+  }
+  for (const svc of services) {
+    try { const cs = await svc.getCharacteristics(); const c = cs.find(canWrite); if (c) return c; } catch {}
+  }
+  throw new Error('글을 보낼 수 있는 특성(FFE1)을 찾지 못했어요');
+}
+
 async function openGatt() {
   setStatus('busy', '연결 중…');
-  const server = await device.gatt.connect();
-  const service = await server.getPrimaryService(SERVICE);
-  characteristic = await service.getCharacteristic(CHAR);
+  step = '연결';
+  let server, lastErr;
+  for (let i = 0; i < 3; i++) {          // 첫 연결은 가끔 실패하므로 재시도
+    try { server = await device.gatt.connect(); break; }
+    catch (e) { lastErr = e; await sleep(700); }
+  }
+  if (!server) throw lastErr;
+  await sleep(300);                      // 일부 복제 모듈은 연결 직후 잠깐 기다려야 서비스가 보임
+  characteristic = await findWritable(server);
+  step = '';
   setStatus('on', (device.name || 'HM-10') + ' 연결됨');
   refreshButtons();
 }
