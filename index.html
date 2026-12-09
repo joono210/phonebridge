@@ -196,15 +196,18 @@
     <div class="card">
       <textarea id="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="여기에 PC로 보낼 글을 입력하세요.&#10;한글과 영어를 섞어도 돼요."></textarea>
       <div class="meta">
-        <span id="count">0자</span>
+        <span><span id="count">0자</span><span id="estimate"></span></span>
         <span id="unsupported" class="warn"></span>
       </div>
       <div class="progress" id="progress"><div id="bar"></div></div>
       <div class="actions">
         <button class="btn primary send" id="sendBtn" disabled>보내기</button>
         <button class="btn danger" id="stopBtn" hidden>중지</button>
+        <button class="btn" id="fileBtn">파일</button>
         <button class="btn" id="clearBtn">지우기</button>
       </div>
+      <input type="file" id="fileInput" hidden
+        accept=".txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.css,.js,.ts,.jsx,.tsx,.java,.sql,.py,.rb,.go,.rs,.c,.cpp,.cc,.h,.hpp,.cs,.php,.sh,.bat,.yml,.yaml,.ini,.conf,.properties,.log,.env,text/*">
       <div class="opts">
         <label><input type="checkbox" id="optClear" checked> 보낸 뒤 비우기</label>
         <label><input type="checkbox" id="optEnter"> 끝에 Enter</label>
@@ -381,6 +384,13 @@ function buildChunks(text) {
 function waitMs(chunk, msPerKey) {
   return chunk.keys * msPerKey + CHUNK_OVERHEAD_MS;
 }
+
+// 글 전체를 보내는 데 걸리는 예상 시간(초)
+function estimateSeconds(text, msPerKey) {
+  let ms = 0;
+  for (const c of buildChunks(text)) ms += waitMs(c, msPerKey);
+  return ms / 1000;
+}
 // ==LOGIC-END==
 
 // ---------------- 화면 / 블루투스 ----------------
@@ -391,7 +401,8 @@ const PREFERRED_CHARS = [uuid16('ffe1'), uuid16('ffe9'), '6e400002-b5a3-f393-e0a
 const $ = (id) => document.getElementById(id);
 const el = {
   dot: $('dot'), statusTxt: $('statusTxt'), connectBtn: $('connectBtn'), noBle: $('noBle'),
-  text: $('text'), count: $('count'), unsupported: $('unsupported'),
+  text: $('text'), count: $('count'), estimate: $('estimate'), unsupported: $('unsupported'),
+  fileBtn: $('fileBtn'), fileInput: $('fileInput'),
   sendBtn: $('sendBtn'), stopBtn: $('stopBtn'), clearBtn: $('clearBtn'),
   optClear: $('optClear'), optEnter: $('optEnter'), optSpeed: $('optSpeed'),
   optCode: $('optCode'), codeBox: $('codeBox'), optTarget: $('optTarget'), optTab: $('optTab'), codeHint: $('codeHint'),
@@ -457,6 +468,7 @@ function refreshButtons() {
   el.sendBtn.disabled = !connected || sending || !el.text.value.trim();
   el.stopBtn.hidden = !sending;
   el.clearBtn.disabled = sending;
+  el.fileBtn.disabled = sending;
 }
 
 // --- 연결 ---
@@ -587,9 +599,17 @@ async function sendText(raw, { fromEditor = false } = {}) {
 }
 
 // --- 입력창 ---
+function fmtDur(sec) {
+  sec = Math.round(sec);
+  if (sec < 60) return '약 ' + sec + '초';
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return '약 ' + m + '분' + (s ? ' ' + s + '초' : '');
+}
 function updateCount() {
   const { text, removed } = prepare(el.text.value);
-  el.count.textContent = [...text].length + '자';
+  const n = [...text].length;
+  el.count.textContent = n + '자';
+  el.estimate.textContent = n ? ' · ' + fmtDur(estimateSeconds(text, Number(el.optSpeed.value))) : '';
   el.unsupported.textContent = removed ? `지원 안 되는 문자 ${removed}개는 빼고 보내요` : '';
   refreshButtons();
 }
@@ -644,6 +664,45 @@ el.connectBtn.addEventListener('click', () => characteristic ? disconnect() : co
 el.sendBtn.addEventListener('click', () => sendText(el.text.value, { fromEditor: true }));
 el.stopBtn.addEventListener('click', () => { stopRequested = true; });
 el.clearBtn.addEventListener('click', () => { el.text.value = ''; store.set('pb.draft', ''); updateCount(); el.text.focus(); });
+
+// --- 텍스트 파일 불러오기 ---
+const MAX_FILE_BYTES = 300 * 1024;   // 안전선 (이보다 크면 전송에 너무 오래 걸림)
+// 한국 윈도우에서 만든 파일은 CP949(euc-kr)일 수 있어 UTF-8 우선, 실패 시 euc-kr로 해독
+function decodeText(buf) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch (e) {
+    try { return { text: new TextDecoder('euc-kr').decode(buf), enc: 'EUC-KR' }; } catch (e2) {}
+    return { text: new TextDecoder('utf-8').decode(buf), enc: 'UTF-8' };
+  }
+}
+async function loadFile(file) {
+  if (!file || sending) return;
+  if (file.size > MAX_FILE_BYTES) {
+    toast(`파일이 너무 커요 (${Math.round(file.size / 1024)}KB). 텍스트 ${Math.round(MAX_FILE_BYTES / 1024)}KB까지만 돼요`, 7000);
+    return;
+  }
+  const buf = await file.arrayBuffer();
+  // 바이너리(이미지·PDF·zip 등) 감지: 앞부분에 널(0) 바이트가 있으면 텍스트가 아님
+  const head = new Uint8Array(buf, 0, Math.min(buf.byteLength, 4096));
+  if (head.indexOf(0) !== -1) {
+    toast('이미지·PDF·zip 같은 파일은 키보드로 보낼 수 없어요. 텍스트 파일만 돼요', 7000);
+    return;
+  }
+  let res = decodeText(buf), enc = '';
+  if (typeof res === 'object') { enc = res.enc; res = res.text; }
+  const cur = el.text.value;
+  el.text.value = (cur && cur.trim()) ? cur.replace(/\s*$/, '') + '\n' + res : res;
+  store.set('pb.draft', el.text.value);
+  updateCount(); el.text.focus();
+  toast(`${file.name} 불러왔어요${enc ? ' (' + enc + ')' : ''}`);
+}
+el.fileBtn.addEventListener('click', () => el.fileInput.click());
+el.fileInput.addEventListener('change', (e) => { loadFile(e.target.files[0]); e.target.value = ''; });
+// 데스크톱: 입력창에 파일을 끌어다 놓아도 됨
+el.text.addEventListener('dragover', (e) => { e.preventDefault(); });
+el.text.addEventListener('drop', (e) => {
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) { e.preventDefault(); loadFile(e.dataTransfer.files[0]); }
+});
 
 if (!navigator.bluetooth) el.noBle.hidden = false;
 updateCodeUI(); renderPhrases(); renderHistory(); updateCount();
