@@ -40,10 +40,50 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .app > *, .side > * { min-width: 0; }
-  /* 아이패드·가로 화면: 2단 */
+  select, input { max-width: 100%; }
+
+  /* ---------- 반응형 ----------
+     ~599px   : 일반 휴대폰, iPhone Duo 바깥 화면, 폴더블 커버 화면 → 1단
+     600~819px: iPhone Duo 안쪽 화면(세로), 작은 태블릿 → 입력창 1단 + 아래 카드 2열
+     820px~   : iPhone Duo 안쪽 화면(가로), 아이패드 → 좌우 2단
+  */
+  @media (min-width: 600px) and (max-width: 819px) {
+    .side { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .side > .span2 { grid-column: 1 / -1; }
+  }
   @media (min-width: 820px) {
     .app { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
-    header { grid-column: 1 / -1; }
+    header, .notice.bad { grid-column: 1 / -1; }
+  }
+  @media (min-width: 1100px) {
+    .app { grid-template-columns: minmax(0, 1fr) 360px; }
+  }
+  /* 아주 좁은 화면 (320~360px) */
+  @media (max-width: 360px) {
+    .app { padding: 10px; gap: 10px; }
+    .card { padding: 10px; }
+    .btn { padding: 8px 11px; }
+    .actions .send { min-width: 0; }
+    .brand { font-size: 15px; }
+  }
+  /* 가로로 눕힌 휴대폰처럼 높이가 낮은 화면 */
+  @media (max-height: 500px) and (orientation: landscape) {
+    .app { padding: 8px 12px; gap: 10px; }
+    header { padding: 6px 10px; }
+    .card { padding: 10px; }
+    .list { max-height: 40dvh; }
+  }
+  /* 화면이 두 개로 나뉘어 보고되는 폴더블(지원하는 브라우저에서만 동작):
+     접히는 선을 기준으로 왼쪽엔 입력, 오른쪽엔 목록 */
+  @media (horizontal-viewport-segments: 2) {
+    .app {
+      max-width: none;
+      grid-template-columns: env(viewport-segment-width 0 0, 1fr) env(viewport-segment-width 1 0, 1fr);
+      column-gap: calc(env(viewport-segment-left 1 0, 0px) - env(viewport-segment-right 0 0, 0px));
+      padding-left: 0; padding-right: 0;
+    }
+    header, .notice.bad { grid-column: 1 / -1; }
+    main, .side { padding: 0 12px; }
   }
 
   header {
@@ -70,11 +110,15 @@
   .card h2 { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
 
   textarea {
-    width: 100%; min-height: 34vh; resize: vertical;
+    width: 100%; resize: vertical;
+    min-height: 34vh;                               /* dvh 미지원 브라우저용 */
+    min-height: clamp(150px, 36dvh, 520px);
     border: 1px solid var(--line); border-radius: 10px; padding: 12px;
     font: inherit; font-size: 17px; line-height: 1.5; color: var(--ink); background: #fcfcfb;
   }
-  @media (min-width: 820px) { textarea { min-height: 52vh; } }
+  @media (min-width: 600px) { textarea { min-height: clamp(220px, 42dvh, 600px); } }
+  @media (min-width: 820px) { textarea { min-height: 52vh; min-height: clamp(240px, 56dvh, 760px); } }
+  @media (max-height: 500px) and (orientation: landscape) { textarea { min-height: clamp(120px, 52dvh, 320px); } }
   textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 
   .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); margin: 6px 2px 0; flex-wrap: wrap; }
@@ -90,7 +134,9 @@
   textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "D2Coding", monospace; font-size: 15px; line-height: 1.45; tab-size: 4; white-space: pre; overflow-x: auto; }
   .codebox { margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 10px; font-size: 14px; display: none; }
   .codebox.show { display: block; }
-  .codebox .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .codebox .row { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
+  .codebox label { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; white-space: nowrap; }
+  .codebox select { min-width: 0; }
   .codebox .row + .row { margin-top: 8px; }
   .codebox select { font: inherit; font-size: 14px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
   .codebox .hint { color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 8px; }
@@ -175,7 +221,7 @@
         <div class="row">
           <label>입력할 곳
             <select id="optTarget">
-              <option value="notepad">메모장 → 복사해서 붙여넣기 (추천)</option>
+              <option value="notepad">메모장 거쳐 붙여넣기 (추천)</option>
               <option value="ide">IDE에 바로 입력</option>
             </select>
           </label>
@@ -205,7 +251,7 @@
       <h2>최근 보낸 글 <span style="font-weight:400">· 누르면 입력창으로</span></h2>
       <ul class="list" id="history"></ul>
     </div>
-    <div class="card">
+    <div class="card span2">
       <details>
         <summary>사용 전 확인</summary>
         <ul>
